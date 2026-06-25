@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CallMe – Real P2P Calling</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:'Segoe UI',sans-serif;background:#0f0f1a;color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+
+    /* ── HTTPS WARNING BANNER ── */
+    #https-warning{
+      display:none;width:100%;background:linear-gradient(135deg,#e84040,#b02020);
+      padding:14px 24px;text-align:center;font-size:14px;line-height:1.7;
+    }
+    #https-warning.show{display:block}
+    #https-warning strong{font-size:16px;display:block;margin-bottom:4px}
+    #https-warning a{color:#fff;font-weight:bold;text-decoration:underline}
+
+    header{width:100%;background:linear-gradient(135deg,#6c3de8,#2d8cf0);padding:16px 24px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 20px #0008}
+    header .logo{font-size:28px}
+    header h1{font-size:22px;font-weight:700;letter-spacing:1px}
+    header span{font-size:12px;opacity:.7;margin-left:8px}
+
+    #status-bar{width:100%;background:#1a1a2e;padding:10px 24px;display:flex;align-items:center;gap:10px;font-size:14px;border-bottom:1px solid #333;flex-wrap:wrap}
+    #status-dot{width:10px;height:10px;border-radius:50%;background:#f55;transition:background .4s;flex-shrink:0}
+    #status-dot.online{background:#0f0;box-shadow:0 0 8px #0f0}
+    #my-id-box{margin-left:auto;background:#2a2a3e;padding:6px 14px;border-radius:20px;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    #my-id-box strong{color:#7cf;font-size:15px;letter-spacing:2px}
+    #copy-btn{background:#6c3de8;border:none;color:#fff;padding:4px 10px;border-radius:10px;cursor:pointer;font-size:12px;transition:background .2s}
+    #copy-btn:hover{background:#5a2dc0}
+
+    main{width:100%;max-width:920px;padding:24px;display:flex;flex-direction:column;gap:22px}
+
+    .card{background:#1a1a2e;border-radius:18px;padding:24px;border:1px solid #2a2a4a;box-shadow:0 8px 32px #0005}
+    .card h2{font-size:14px;color:#888;margin-bottom:16px;text-transform:uppercase;letter-spacing:1px}
+
+    /* ── DIAL ── */
+    .dial-row{display:flex;gap:10px;flex-wrap:wrap}
+    #peer-input{flex:1;min-width:150px;background:#0f0f1a;border:2px solid #333;color:#fff;padding:12px 16px;border-radius:12px;font-size:16px;outline:none;transition:border .2s}
+    #peer-input:focus{border-color:#6c3de8}
+    #peer-input::placeholder{color:#555}
+
+    .btn{padding:11px 20px;border:none;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:7px;transition:transform .1s,opacity .2s}
+    .btn:hover{transform:scale(1.04)}
+    .btn:active{transform:scale(.97)}
+    .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+    .btn-voice{background:linear-gradient(135deg,#28a745,#1e7e34);color:#fff}
+    .btn-video{background:linear-gradient(135deg,#2d8cf0,#1a5fb4);color:#fff}
+    .btn-hangup{background:linear-gradient(135deg,#e84040,#b02020);color:#fff}
+    .btn-accept{background:linear-gradient(135deg,#28a745,#1e7e34);color:#fff}
+    .btn-reject{background:linear-gradient(135deg,#e84040,#b02020);color:#fff}
+    .btn-mute,.btn-camoff{background:#2a2a3e;color:#fff}
+    .btn-mute.on,.btn-camoff.on{background:#e84040}
+
+    /* ── VIDEO ── */
+    .video-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    @media(max-width:580px){.video-grid{grid-template-columns:1fr}}
+    .video-wrap{position:relative;background:#080810;border-radius:14px;overflow:hidden;aspect-ratio:16/9;border:2px solid #2a2a4a}
+    .video-wrap video{width:100%;height:100%;object-fit:cover}
+    .video-label{position:absolute;bottom:8px;left:10px;background:#0009;padding:3px 10px;border-radius:8px;font-size:12px}
+    .placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+    .placeholder .icon{font-size:44px;color:#333}
+    .placeholder p{font-size:12px;color:#444}
+
+    /* ── INCOMING ── */
+    #incoming-panel{display:none;background:#0d1a0d;border:2px solid #28a745;border-radius:18px;padding:18px 22px;align-items:center;gap:14px;flex-wrap:wrap;animation:pulse 1s infinite alternate}
+    #incoming-panel.active{display:flex}
+    @keyframes pulse{from{box-shadow:0 0 6px #28a74540}to{box-shadow:0 0 22px #28a74580}}
+    .ring{font-size:34px;animation:ring .45s infinite alternate}
+    @keyframes ring{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
+    #incoming-panel .info h3{font-size:15px}
+    #incoming-panel .info p{font-size:12px;color:#888;margin-top:2px}
+
+    /* ── CONTROLS ── */
+    #call-controls{display:none;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+    #call-controls.active{display:flex}
+    #call-timer{font-size:20px;font-weight:700;color:#7cf;display:none;font-variant-numeric:tabular-nums}
+    #call-timer.active{display:block}
+
+    /* ── LOG ── */
+    #call-log{max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+    .log-item{background:#0f0f1a;border-radius:8px;padding:7px 12px;font-size:13px;color:#aaa;display:flex;align-items:center;gap:8px}
+    .log-time{margin-left:auto;font-size:11px;color:#555}
+
+    /* ── TOAST ── */
+    #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(80px);background:#6c3de8;color:#fff;padding:11px 22px;border-radius:30px;font-size:13px;transition:transform .3s;z-index:999;pointer-events:none;max-width:90vw;text-align:center}
+    #toast.show{transform:translateX(-50%) translateY(0)}
+
+    /* ── SETUP GUIDE ── */
+    #setup-guide{background:#111125;border:1px dashed #333;border-radius:14px;padding:20px}
+    #setup-guide h3{color:#7cf;margin-bottom:12px;font-size:15px}
+    #setup-guide ol{padding-left:18px;line-height:2;color:#aaa;font-size:13px}
+    #setup-guide li strong{color:#fff}
+    #setup-guide .highlight{display:inline-block;background:#1e1e3a;border-radius:6px;padding:2px 8px;font-family:monospace;color:#a8f;font-size:12px}
+
+    ::-webkit-scrollbar{width:5px}
+    ::-webkit-scrollbar-track{background:#0f0f1a}
+    ::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+  </style>
+</head>
+<body>
+
+<!-- HTTPS Warning Banner -->
+<div id="https-warning">
+  <strong>⚠️ Camera & Microphone Won't Work Here!</strong>
+  Browsers block camera/mic on non-HTTPS pages. You're currently on <span id="current-protocol"></span>
+  <br>
+  👉 <strong>Fix:</strong> Upload this file to
+  <a href="https://app.netlify.com/drop" target="_blank">Netlify Drop (free)</a> or
+  <a href="https://codesandbox.io" target="_blank">CodeSandbox</a> to get HTTPS —
+  then share the link with your friend!
+</div>
+
+<header>
+  <div class="logo">📞</div>
+  <h1>CallMe</h1>
+  <span>Real P2P Voice & Video</span>
+</header>
+
+<div id="status-bar">
+  <div id="status-dot"></div>
+  <span id="status-text">Connecting…</span>
+  <div id="my-id-box">
+    Your ID: <strong id="my-id">—</strong>
+    <button id="copy-btn" onclick="copyId()">📋 Copy</button>
+  </div>
+</div>
+
+<main>
+
+  <!-- How To Use -->
+  <div id="setup-guide" class="card">
+    <h3>🚀 How to Use</h3>
+    <ol>
+      <li><strong>Host this file on HTTPS</strong> — drag it to <a href="https://app.netlify.com/drop" target="_blank" style="color:#7cf">netlify.com/drop</a> (free, instant)</li>
+      <li><strong>Both you & your friend</strong> open the same HTTPS link</li>
+      <li>Your <strong>ID appears</strong> in the top bar — copy & share it with your friend</li>
+      <li>Your friend <strong>pastes your ID</strong> below and clicks Voice or Video call</li>
+      <li>You'll see an <strong>incoming call</strong> — click Accept! 🎉</li>
+    </ol>
+  </div>
+
+  <!-- Incoming Call -->
+  <div id="incoming-panel">
+    <div class="ring">🔔</div>
+    <div class="info">
+      <h3>Incoming Call</h3>
+      <p id="caller-id-label">from: —</p>
+    </div>
+    <button class="btn btn-accept" onclick="answerCall()">✅ Accept</button>
+    <button class="btn btn-reject" onclick="rejectCall()">❌ Reject</button>
+  </div>
+
+  <!-- Dial -->
+  <div class="card">
+    <h2>📲 Make a Call</h2>
+    <div class="dial-row">
+      <input id="peer-input" type="text" placeholder="Paste your friend's ID here…" autocomplete="off"/>
+      <button class="btn btn-voice" id="voice-btn" onclick="startCall(false)">🎙️ Voice Call</button>
+      <button class="btn btn-video" id="video-btn" onclick="startCall(true)">📹 Video Call</button>
+    </div>
+  </div>
+
+  <!-- Video -->
+  <div class="card">
+    <h2>🎥 Live Video</h2>
+    <div class="video-grid">
+      <div class="video-wrap">
+        <video id="local-video" autoplay muted playsinline></video>
+        <div class="placeholder" id="lp"><div class="icon">🧑</div><p>Your camera</p></div>
+        <div class="video-label">You</div>
+      </div>
+      <div class="video-wrap">
+        <video id="remote-video" autoplay playsinline></video>
+        <div class="placeholder" id="rp"><div class="icon">👤</div><p>Friend's camera</p></div>
+        <div class="video-label">Friend</div>
+      </div>
+    </div>
+    <div id="call-timer">00:00</div>
+    <div id="call-controls">
+      <button class="btn btn-mute"   id="mute-btn"   onclick="toggleMute()">🎙️ Mute</button>
+      <button class="btn btn-camoff" id="cam-btn"    onclick="toggleCam()">📷 Cam Off</button>
+      <button class="btn btn-hangup"                 onclick="hangUp()">📵 Hang Up</button>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="card">
+    <h2>📋 Call Log</h2>
+    <div id="call-log">
+      <div class="log-item">ℹ️ No calls yet <span class="log-time">—</span></div>
+    </div>
+  </div>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+// ── HTTPS CHECK ──────────────────────────────────────────
+const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+if (!isSecure) {
+  const w = document.getElementById('https-warning');
+  w.classList.add('show');
+  document.getElementById('current-protocol').textContent = location.protocol + '//' + location.hostname;
+}
+
+// ── STATE ────────────────────────────────────────────────
+let peer, myId, currentCall = null, incomingCall = null;
+let localStream = null, timerInterval = null, timerSecs = 0;
+let muted = false, camOff = false;
+
+// ── PEER INIT ────────────────────────────────────────────
+function initPeer() {
+  peer = new Peer(undefined, {
+    host: '0.peerjs.com', port: 443, path: '/', secure: true, debug: 0
+  });
+
+  peer.on('open', id => {
+    myId = id;
+    document.getElementById('my-id').textContent = id;
+    document.getElementById('status-dot').classList.add('online');
+    document.getElementById('status-text').textContent = 'Online — Ready to call!';
+    toast('✅ Connected! Share your ID with your friend.');
+    addLog('ℹ️', 'Connected. ID: ' + id);
+  });
+
+  peer.on('call', call => {
+    incomingCall = call;
+    incomingCall._isVideo = call.metadata && call.metadata.video;
+    document.getElementById('caller-id-label').textContent = 'from: ' + call.peer;
+    document.getElementById('incoming-panel').classList.add('active');
+    toast('📲 Incoming call from ' + call.peer);
+    addLog('📲', 'Incoming call from ' + call.peer);
+  });
+
+  peer.on('error', e => {
+    const msg = e.type === 'peer-unavailable'
+      ? '❌ Friend not found! Check the ID.' : '❌ ' + e.message;
+    toast(msg);
+    addLog('❌', msg);
+    resetUI();
+  });
+
+  peer.on('disconnected', () => {
+    document.getElementById('status-dot').classList.remove('online');
+    document.getElementById('status-text').textContent = 'Reconnecting…';
+    setTimeout(() => peer.reconnect(), 2000);
+  });
+}
+
+// ── GET MEDIA ────────────────────────────────────────────
+async function getMedia(video) {
+  if (!isSecure) {
+    throw new Error('HTTPS required! Please host this file on Netlify or any HTTPS server.');
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Your browser does not support camera/mic access. Try Chrome or Firefox.');
+  }
+  const constraints = { audio: true, video: video ? { width:1280, height:720, facingMode:'user' } : false };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    localStream = stream;
+    document.getElementById('local-video').srcObject = stream;
+    document.getElementById('lp').style.display = video ? 'none' : 'flex';
+    return stream;
+  } catch(e) {
+    let friendly = e.message;
+    if (e.name === 'NotAllowedError')  friendly = '🚫 Permission denied! Allow camera/mic in your browser settings.';
+    if (e.name === 'NotFoundError')    friendly = '🔌 No camera/mic found! Plug one in and try again.';
+    if (e.name === 'NotReadableError') friendly = '⚠️ Camera is being used by another app. Close it and retry.';
+    if (e.name === 'SecurityError')    friendly = '🔒 Need HTTPS! Host this file on Netlify Drop (free).';
+    throw new Error(friendly);
+  }
+}
+
+// ── CALL OUT ─────────────────────────────────────────────
+async function startCall(video) {
+  const peerId = document.getElementById('peer-input').value.trim();
+  if (!peerId)          { toast('⚠️ Enter your friend\'s ID first!'); return; }
+  if (peerId === myId)  { toast('⚠️ You can\'t call yourself!'); return; }
+  if (currentCall)      { toast('⚠️ Already in a call!'); return; }
+  try {
+    const stream = await getMedia(video);
+    const call = peer.call(peerId, stream, { metadata: { video } });
+    currentCall = call;
+    disableDial(true);
+    toast('📡 Calling ' + peerId + '…');
+    addLog(video ? '📹' : '🎙️', 'Calling ' + peerId);
+    call.on('stream', s  => { connectRemote(s, video); onConnected(); });
+    call.on('close',  () => cleanupCall('Call ended'));
+    call.on('error',  e  => cleanupCall('Error: ' + e.message));
+  } catch(e) {
+    toast('❌ ' + e.message);
+    addLog('❌', e.message);
+  }
+}
+
+// ── ANSWER ───────────────────────────────────────────────
+async function answerCall() {
+  if (!incomingCall) return;
+  document.getElementById('incoming-panel').classList.remove('active');
+  const video = incomingCall._isVideo;
+  try {
+    const stream = await getMedia(video);
+    incomingCall.answer(stream);
+    currentCall = incomingCall;
+    incomingCall = null;
+    disableDial(true);
+    currentCall.on('stream', s  => { connectRemote(s, video); onConnected(); });
+    currentCall.on('close',  () => cleanupCall('Call ended'));
+    currentCall.on('error',  e  => cleanupCall('Error: ' + e.message));
+    addLog('✅', 'Call answered');
+  } catch(e) {
+    toast('❌ ' + e.message);
+    addLog('❌', e.message);
+  }
+}
+
+function rejectCall() {
+  if (incomingCall) { incomingCall.close(); incomingCall = null; }
+  document.getElementById('incoming-panel').classList.remove('active');
+  addLog('❌', 'Rejected incoming call');
+  toast('Call rejected');
+}
+
+function hangUp() {
+  if (currentCall) currentCall.close();
+  cleanupCall('You hung up');
+}
+
+// ── CLEANUP ──────────────────────────────────────────────
+function cleanupCall(reason) {
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  document.getElementById('local-video').srcObject  = null;
+  document.getElementById('remote-video').srcObject = null;
+  document.getElementById('lp').style.display = 'flex';
+  document.getElementById('rp').style.display = 'flex';
+  document.getElementById('call-controls').classList.remove('active');
+  document.getElementById('call-timer').classList.remove('active');
+  clearInterval(timerInterval); timerInterval = null; timerSecs = 0;
+  muted = false; camOff = false;
+  document.getElementById('mute-btn').className = 'btn btn-mute';
+  document.getElementById('mute-btn').textContent = '🎙️ Mute';
+  document.getElementById('cam-btn').className = 'btn btn-camoff';
+  document.getElementById('cam-btn').textContent = '📷 Cam Off';
+  currentCall = null;
+  disableDial(false);
+  toast('📵 ' + reason);
+  addLog('📵', reason);
+}
+
+function resetUI() {
+  disableDial(false);
+}
+
+// ── CONNECT REMOTE ────────────────────────────────────────
+function connectRemote(stream, video) {
+  document.getElementById('remote-video').srcObject = stream;
+  const hasVid = video && stream.getVideoTracks().length > 0;
+  document.getElementById('rp').style.display = hasVid ? 'none' : 'flex';
+}
+
+function onConnected() {
+  document.getElementById('call-controls').classList.add('active');
+  document.getElementById('call-timer').classList.add('active');
+  timerSecs = 0;
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    timerSecs++;
+    const m = String(Math.floor(timerSecs/60)).padStart(2,'0');
+    const s = String(timerSecs % 60).padStart(2,'0');
+    document.getElementById('call-timer').textContent = m+':'+s;
+  }, 1000);
+  toast('✅ Call connected!');
+}
+
+// ── MIC / CAM ─────────────────────────────────────────────
+function toggleMute() {
+  if (!localStream) return;
+  muted = !muted;
+  localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  const b = document.getElementById('mute-btn');
+  b.classList.toggle('on', muted);
+  b.textContent = muted ? '🔇 Unmute' : '🎙️ Mute';
+  toast(muted ? '🔇 Muted' : '🎙️ Unmuted');
+}
+
+function toggleCam() {
+  if (!localStream) return;
+  const tracks = localStream.getVideoTracks();
+  if (!tracks.length) { toast('No camera in this call'); return; }
+  camOff = !camOff;
+  tracks.forEach(t => t.enabled = !camOff);
+  const b = document.getElementById('cam-btn');
+  b.classList.toggle('on', camOff);
+  b.textContent = camOff ? '📷 Cam On' : '📷 Cam Off';
+  toast(camOff ? '📷 Camera off' : '📷 Camera on');
+}
+
+// ── HELPERS ───────────────────────────────────────────────
+function disableDial(v) {
+  document.getElementById('voice-btn').disabled = v;
+  document.getElementById('video-btn').disabled = v;
+}
+
+function copyId() {
+  if (!myId) { toast('ID not ready yet'); return; }
+  navigator.clipboard.writeText(myId)
+    .then(()  => toast('📋 ID copied! Send it to your friend.'))
+    .catch(()  => { prompt('Copy this ID and send to your friend:', myId); });
+}
+
+let toastTmr;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTmr);
+  toastTmr = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+function addLog(icon, msg) {
+  const log = document.getElementById('call-log');
+  if (log.children.length === 1 && log.children[0].textContent.includes('No calls')) log.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'log-item';
+  d.innerHTML = `${icon} ${msg} <span class="log-time">${new Date().toLocaleTimeString()}</span>`;
+  log.prepend(d);
+}
+
+document.getElementById('peer-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') startCall(false);
+});
+
+initPeer();
+</script>
+</body>
+</html>
